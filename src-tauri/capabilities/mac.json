@@ -6,7 +6,9 @@
   "permissions": [
     "core:default",
     "core:window:allow-start-dragging",
-    "uvc:default"
+    "uvc:default",
+    "updater:default",
+    "process:allow-restart"
   ],
   "platforms": ["macOS"]
 }

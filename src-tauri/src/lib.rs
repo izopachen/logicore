@@ -146,6 +146,9 @@ pub fn run() {
                 let _ = w.set_focus();
             }
         }))
+        // updates from GitHub Releases; the page asks before installing
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .setup(|app| {
             #[cfg(target_os = "macos")]
             app.handle().plugin(logicore_uvc::tauri_plugin::init())?;
