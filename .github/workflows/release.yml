@@ -35,11 +35,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
-              --title "Logicore ${GITHUB_REF_NAME#v}" --generate-notes
-          fi
+          # drafts only show up in the list, and not straight after creation, so keep the id the API hands back
           id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq ".[] | select(.tag_name == \"$GITHUB_REF_NAME\") | .id" | head -1)
+          if [ -z "$id" ]; then
+            id=$(gh api -X POST "repos/$GITHUB_REPOSITORY/releases" -f tag_name="$GITHUB_REF_NAME" \
+              -f name="Logicore ${GITHUB_REF_NAME#v}" -F draft=true -F generate_release_notes=true --jq .id)
+          fi
+          if [ -z "$id" ]; then echo "::error::Could not create the draft release"; exit 1; fi
           echo "id=$id" >> "$GITHUB_OUTPUT"
 
   build:
@@ -114,7 +116,7 @@ jobs:
           entry() { # platform key, regex for the updater bundle
             local name
             name=$(grep -E -e "$2" names.txt | grep -v '\.sig$' | head -1 || true)
-            if [ -z "$name" ]; then echo "::error::No updater bundle for $1"; exit 1; fi
+            if [ -z "$name" ]; then echo "::error::No updater bundle for $1" >&2; exit 1; fi
             gh release download "$TAG" -R "$REPO" -p "$name.sig" -O sig.txt --clobber
             jq -n --arg k "$1" --arg url "$base/$name" --rawfile sig sig.txt '{($k): {signature: $sig, url: $url}}'
           }
