@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; media-src 'self' mediastream:; img-src 'self' https://resource.logitech.com">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; media-src 'self' mediastream:; img-src 'self' https://resource.logitech.com">
   <title>Logicore</title>
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="ring.css">
@@ -19,6 +19,7 @@
 
   <nav id="dock" class="dock"></nav>
 
+  <script src="tauri-bridge.js"></script>
   <script src="store.js"></script>
   <script src="img/manifest.js"></script>
   <script src="controls.js"></script>

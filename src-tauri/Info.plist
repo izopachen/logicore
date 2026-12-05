@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>NSCameraUsageDescription</key>
+  <string>Logicore shows your webcam's picture while you change its settings.</string>
+  <key>NSAppleEventsUsageDescription</key>
+  <string>Logicore presses the shortcuts you give your buttons.</string>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>Flow finds your other computers on this network.</string>
+  <key>NSBonjourServices</key>
+  <array/>
+</dict>
+</plist>

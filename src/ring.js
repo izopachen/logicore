@@ -18,13 +18,19 @@
     return box
   }
 
-  // overlay mode: the page was opened by the shell with the slots in the address
+  // overlay mode: the shell opened the page with the slots in the address (Electron) or handed them over (Tauri)
   const raw = new URLSearchParams(location.search).get('slots')
-  if (!raw || !window.tether) return
-  const box = T.drawRing(document.getElementById('ring'), JSON.parse(raw), (i) => window.tether.pickRing(i))
-  const mid = document.createElement('button')
-  mid.className = 'mid'
-  mid.append(T.icon('close'))
-  mid.onclick = () => window.tether.pickRing(-1)
-  box.append(mid)
+  const given = raw ? JSON.parse(raw) : window.RING_SLOTS
+  if (!given || !window.tether) return
+  const show = (slots) => {
+    const box = T.drawRing(document.getElementById('ring'), slots, (i) => window.tether.pickRing(i))
+    const mid = document.createElement('button')
+    mid.className = 'mid'
+    mid.append(T.icon('close'))
+    mid.onclick = () => window.tether.pickRing(-1)
+    box.append(mid)
+  }
+  show(given)
+  // Tauri keeps the ring window and sends new slots each time it shows
+  if (window.__TAURI__) window.__TAURI__.event.listen('ring-slots', (e) => show(e.payload))
 })()

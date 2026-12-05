@@ -8,3 +8,5 @@ report.txt
 .DS_Store
 Thumbs.db
 target/
+src-tauri/target/
+src-tauri/gen/
