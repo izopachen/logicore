@@ -6,12 +6,15 @@ Built with Tauri: the interface is the web page in `src/`, the shell around it i
 
 ## Installers
 
-Every push to `main` builds Windows and both kinds of Mac on GitHub. Open **Actions**, pick the latest **Build** run, and download from **Artifacts**:
+Releases live on GitHub under **Releases**: the setup `.exe` for Windows and a `.dmg` each for Apple Silicon and Intel Macs. The Mac apps are signed with Developer ID and notarized. Windows is not signed yet, so SmartScreen asks once.
 
-- **Logicore-Windows**: the setup `.exe`
-- **Logicore-Mac-AppleSilicon** and **Logicore-Mac-Intel**: the `.dmg`
+The app updates itself from those releases. A little after it starts, and every few hours after that, it checks for a newer version and shows a notice with **Update** and **Later**. It never installs without asking. **Settings** shows the current version and has a **Check for updates** button.
 
-To build on your own machine: install Rust and Node, then `npx @tauri-apps/cli@2 build` on the system you build for.
+To cut a release, set the new version in `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, commit, then tag and push it (`git tag v0.33.0 && git push origin main v0.33.0`). The **Release** workflow builds all three, signs them, and publishes the release with `latest.json`, which the apps check. The updater signing key is in the `TAURI_SIGNING_PRIVATE_KEY` repo secret, and a copy is at `~/.config/logicore/updater.key` on the release machine. Lose it and installed apps can no longer update.
+
+Every push to `main` also builds all three under **Actions** → **Build** → **Artifacts**, for testing.
+
+To build on your own machine, install Rust and Node, then run `npx @tauri-apps/cli@2 build` on the system you build for. Mac builds are ad-hoc signed unless `APPLE_SIGNING_IDENTITY` is set. To try the update notice in the browser, open `src/index.html?demo&fakeupdate=0.33.0`.
 
 ## Where things are
 

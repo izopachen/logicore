@@ -1,0 +1,129 @@
+# Cuts a release when a version tag is pushed (git tag v0.33.0 && git push origin v0.33.0).
+# Builds Windows and both kinds of Mac, signs and notarizes the Mac apps, uploads the
+# installers and updater bundles to a GitHub Release named after the tag, then writes
+# latest.json, which the app checks for updates. The release stays a draft until every
+# build is up, so apps never see a half-finished one.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  draft:
+    runs-on: ubuntu-latest
+    outputs:
+      id: ${{ steps.make.outputs.id }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tag matches the app version
+        run: |
+          want="v$(jq -r .version src-tauri/tauri.conf.json)"
+          if [ "$want" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match version $want in src-tauri/tauri.conf.json"
+            exit 1
+          fi
+      - name: Draft release
+        id: make
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
+              --title "Logicore ${GITHUB_REF_NAME#v}" --generate-notes
+          fi
+          id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq ".[] | select(.tag_name == \"$GITHUB_REF_NAME\") | .id" | head -1)
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: draft
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+          - os: macos-latest
+            target: aarch64-apple-darwin
+          - os: macos-latest
+            target: x86_64-apple-darwin
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+          key: ${{ matrix.target }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test
+        if: matrix.target != 'x86_64-apple-darwin'
+        working-directory: src-tauri
+        run: cargo test
+      - name: Notarization key
+        if: runner.os == 'macOS'
+        env:
+          APPLE_API_KEY_CONTENT: ${{ secrets.APPLE_API_KEY_CONTENT }}
+        run: |
+          if [ -z "$APPLE_API_KEY_CONTENT" ]; then echo "::error::APPLE_API_KEY_CONTENT secret is missing"; exit 1; fi
+          printf '%s\n' "$APPLE_API_KEY_CONTENT" > "$RUNNER_TEMP/AuthKey.p8"
+          echo "APPLE_API_KEY_PATH=$RUNNER_TEMP/AuthKey.p8" >> "$GITHUB_ENV"
+      - uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          # Mac only; empty on Windows, which stays unsigned for now
+          APPLE_CERTIFICATE: ${{ runner.os == 'macOS' && secrets.APPLE_CERTIFICATE || '' }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ runner.os == 'macOS' && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
+          APPLE_SIGNING_IDENTITY: ${{ runner.os == 'macOS' && secrets.APPLE_SIGNING_IDENTITY || '' }}
+          APPLE_API_KEY: ${{ runner.os == 'macOS' && secrets.APPLE_API_KEY || '' }}
+          APPLE_API_ISSUER: ${{ runner.os == 'macOS' && secrets.APPLE_API_ISSUER || '' }}
+        with:
+          releaseId: ${{ needs.draft.outputs.id }}
+          args: --target ${{ matrix.target }}
+          # latest.json is written once, by the publish job, so parallel builds can't overwrite each other
+          uploadUpdaterJson: false
+          retryAttempts: 1
+
+  publish:
+    needs: [draft, build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Write latest.json and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          gh release view "$TAG" -R "$REPO" --json assets --jq '.assets[].name' > names.txt
+          cat names.txt
+          base="https://github.com/$REPO/releases/download/$TAG"
+          entry() { # platform key, regex for the updater bundle
+            local name
+            name=$(grep -E -e "$2" names.txt | grep -v '\.sig$' | head -1 || true)
+            if [ -z "$name" ]; then echo "::error::No updater bundle for $1"; exit 1; fi
+            gh release download "$TAG" -R "$REPO" -p "$name.sig" -O sig.txt --clobber
+            jq -n --arg k "$1" --arg url "$base/$name" --rawfile sig sig.txt '{($k): {signature: $sig, url: $url}}'
+          }
+          {
+            entry darwin-aarch64 '(aarch64|arm64).*\.app\.tar\.gz$'
+            entry darwin-x86_64 '(x64|x86_64).*\.app\.tar\.gz$'
+            entry windows-x86_64 '-setup\.exe$'
+          } | jq -s --arg v "${TAG#v}" --arg d "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+                '{version: $v, notes: ("Logicore " + $v), pub_date: $d, platforms: add}' > latest.json
+          cat latest.json
+          gh release upload "$TAG" -R "$REPO" latest.json --clobber
+          gh release edit "$TAG" -R "$REPO" --draft=false --latest
