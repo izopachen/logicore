@@ -98,6 +98,20 @@ jobs:
           # latest.json is written once, by the publish job, so parallel builds can't overwrite each other
           uploadUpdaterJson: false
           retryAttempts: 1
+      # Tauri notarizes the app but only signs the disk image; notarize and staple the .dmg too and replace it
+      - name: Notarize the disk image
+        if: runner.os == 'macOS'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          set -euo pipefail
+          dmg=$(find "src-tauri/target/${{ matrix.target }}/release/bundle/dmg" -name "*.dmg" | head -1)
+          xcrun notarytool submit "$dmg" --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER" --wait
+          xcrun stapler staple "$dmg"
+          spctl -a -t install -vv "$dmg"
+          gh release upload "$GITHUB_REF_NAME" "$dmg" --clobber
 
   publish:
     needs: [draft, build]
