@@ -54,6 +54,11 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--blue); outl
 /* levels pushed up: deeper blacks, a touch darker overall (the files themselves are untouched) */
 .pic img { max-width: 100%; max-height: 100%; object-fit: contain; filter: contrast(1.32) brightness(.86); }
 .pic.none img { display: none; }
+/* no picture: a line drawing of the kind of device, quiet on the dark ground */
+.pic .art { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; color: var(--faint); opacity: .7; }
+.pic .art svg { width: 100%; height: 100%; max-width: 100%; max-height: 100%; stroke-width: 2.4; }
+.pic .art svg * { vector-effect: non-scaling-stroke; }
+.dim .pic .art, .pic.dim .art { opacity: .4; }
 .dim .pic img, .pic.dim img { filter: grayscale(1) contrast(1.32) brightness(.6); opacity: .45; }
 
 /* ---------- top bar ---------- */
@@ -101,7 +106,7 @@ body[data-view="home"] .brand { position: fixed; left: 50%; transform: translate
 .unit { width: var(--unit); flex: none; scroll-snap-align: start; display: flex; flex-direction: column; align-items: center; padding: 10px 14px 14px; transition: opacity .35s; animation: rise .45s cubic-bezier(.22, .8, .2, 1) both; }
 .unit .shot { width: calc(var(--unit) - 34px); height: calc(var(--unit) * .820); transition: transform .35s cubic-bezier(.22, .8, .2, 1); }
 .unit:hover .shot { transform: translateY(-6px) scale(1.030); }
-.unit .shot.none { visibility: hidden; }
+.unit .shot .art { padding: 14%; }
 .unit-name { margin-top: 26px; font-size: 18px; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .unit .status { margin-top: 10px; }
 .unit.side { opacity: .55; }
@@ -140,7 +145,8 @@ body[data-view="device"] .view { top: 0; display: flex; flex-direction: column; 
 .left .hero { max-width: 100%; }
 /* every product gets the same box, so a tall mouse is not bigger than the rest */
 .left .hero img { max-width: min(440px, 34vw); max-height: min(calc(100vh - 300px), 330px); width: auto; height: auto; }
-.left .hero.none { visibility: hidden; }
+.left .hero.none { width: min(440px, 34vw); height: min(calc(100vh - 300px), 330px); }
+.left .hero .art { padding: 12%; }
 
 .tabbed, .right { min-width: 0; display: flex; flex-direction: column; justify-content: center; }
 .right > .tabbed { flex: 1; }
@@ -192,6 +198,8 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 18px;
 .drop.open .drop-head .ic { transform: rotate(180deg); }
 .drop-menu { display: block; visibility: hidden; opacity: 0; transform: translateY(-8px) scaleY(.960); transform-origin: 50% 0; transition: opacity .18s ease, transform .22s cubic-bezier(.22, .8, .2, 1), visibility 0s .22s; position: absolute; z-index: 4; left: 0; right: 0; top: 50px; padding: 6px; max-height: 250px; overflow-y: auto; background: #1c1d20; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 18px 50px rgba(0, 0, 0, .55); }
 .drop-menu.open { visibility: visible; opacity: 1; transform: none; transition-delay: 0s; }
+/* WebKit keeps painting a hidden box's scrollbar, so a closed menu has none */
+.drop-menu:not(.open) { overflow: hidden; }
 body > .drop-menu { z-index: 40; }
 .drop-menu button { display: block; width: 100%; height: 36px; padding: 0 12px; text-align: left; border-radius: 8px; font-size: 15px; }
 .drop-menu button:hover { background: var(--glass); }
@@ -222,7 +230,7 @@ body > .drop-menu { z-index: 40; }
 .line { display: grid; grid-template-columns: 62px 1.5fr .7fr 1.2fr 90px 110px; align-items: center; gap: 16px; height: 68px; padding: 0 22px 0 14px; text-align: left; background: var(--glass); border: 1px solid transparent; border-radius: 14px; }
 button.line:hover { border-color: var(--line); background: rgba(255, 255, 255, .07); }
 .line .mini { width: 62px; height: 46px; }
-.line .mini.none { visibility: hidden; }
+.line .mini .art { padding: 2px; }
 .cell { font-size: 15px; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cell.name { color: var(--ink); font-size: 16px; }
 .cell.kind { text-transform: capitalize; }

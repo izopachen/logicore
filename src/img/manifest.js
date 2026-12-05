@@ -2,6 +2,10 @@
 window.T = window.T || {}
 window.T.pictures = [
  [
+  "PRO X2 SUPERSTRIKE",
+  "PRO_Series/PRO_X2_SUPERSTRIKE.png"
+ ],
+ [
   "MX Mechanical Mini",
   "MX_Keyboards/MX_Mechanical_Mini_Graphite.png"
  ],

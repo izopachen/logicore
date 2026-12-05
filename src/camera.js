@@ -20,10 +20,74 @@
 
   const cam = (T.camera = {})
 
+  const LOGITECH = 0x046d
+  // names Logitech webcams go by, for labels that carry no USB ids (WebKit)
+  const LOGI_NAME = /logi(tech)?\b|\bbrio\b|streamcam|\bc\d{3}[a-z]?\b|hd pro webcam|conferencecam|\brally\b|meetup/i
+  const plain = (s) => (s || '').toLowerCase().replace(/\(.*?\)|[^a-z0-9]+/g, ' ').trim()
+  const tauri = window.__TAURI__
+  const mac = /Mac/i.test(navigator.platform)
+
+  // the Logitech cameras on USB, from the uvc plugin (Mac app only); null where that is not known
+  async function usbLogitech() {
+    if (!(tauri && mac)) return null
+    try {
+      const list = await tauri.core.invoke('plugin:uvc|list')
+      return list.filter((c) => c.vendor_id === LOGITECH)
+    } catch (e) {
+      return null
+    }
+  }
+
+  // is this web view label a Logitech webcam? Unknown (no label) is no.
+  function isLogitech(label) {
+    const ids = /\(([0-9a-f]{4}):[0-9a-f]{4}\)\s*$/i.exec(label || '')
+    if (ids) return parseInt(ids[1], 16) === LOGITECH
+    return !!label && LOGI_NAME.test(label)
+  }
+
+  function sameCam(label, usbName) {
+    const a = plain(cleanName(label)), b = plain(usbName)
+    return !!a && !!b && (a === b || a.includes(b) || b.includes(a))
+  }
+
+  let shown = new Map() // id -> what list() found, for start()
+
+  // Logitech webcams only. A camera with no name (no camera permission yet) is
+  // only shown when USB says it is a Logitech one, so nobody else gets asked.
   cam.list = async function () {
     if (!navigator.mediaDevices) return []
-    const all = await navigator.mediaDevices.enumerateDevices()
-    return all.filter((d) => d.kind === 'videoinput').map((d, i) => ({ id: d.deviceId, name: cleanName(d.label) || 'Camera ' + (i + 1) }))
+    const usb = await usbLogitech()
+    if (usb && !usb.length) return (shown = new Map()), []
+    const vids = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput')
+    const out = []
+    if (usb) {
+      // the Mac app: USB decides, the web view supplies the picture
+      const left = vids.filter((d) => d.label)
+      for (const u of usb) {
+        const i = left.findIndex((d) => sameCam(d.label, u.name))
+        const d = i >= 0 ? left.splice(i, 1)[0] : null
+        // the USB id stays the same before and after the web view can name it
+        out.push({ id: 'usb:' + u.id, deviceId: d ? d.deviceId : '', name: d ? cleanName(d.label) : u.name, usb: u.name })
+      }
+    } else {
+      for (const d of vids) if (isLogitech(d.label)) out.push({ id: d.deviceId, deviceId: d.deviceId, name: cleanName(d.label) })
+    }
+    shown = new Map(out.map((c) => [c.id, c]))
+    return out
+  }
+
+  // a camera listed from USB before the web view could name it: ask for the
+  // camera once (this is a Logitech camera the user opened), then find it by name
+  async function deviceFor(id) {
+    const c = shown.get(id)
+    if (!c || c.deviceId) return c ? c.deviceId : id
+    const s = await navigator.mediaDevices.getUserMedia({ video: true })
+    s.getTracks().forEach((t) => t.stop())
+    const vids = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput')
+    const d = vids.find((v) => sameCam(v.label, c.usb)) || vids.find((v) => isLogitech(v.label))
+    if (!d) throw new Error('camera not found')
+    c.deviceId = d.deviceId
+    return d.deviceId
   }
 
   // sound devices that look like a Logitech headset, for ones HID cannot reach
@@ -42,8 +106,9 @@
   cam.start = async function (id, video, format) {
     cam.stop()
     const f = format || { w: 1920, h: 1080, fps: 30 }
+    const device = await deviceFor(id)
     stream = await navigator.mediaDevices.getUserMedia({
-      video: { deviceId: { exact: id }, width: { ideal: f.w }, height: { ideal: f.h }, frameRate: { ideal: f.fps }, pan: true, tilt: true, zoom: true },
+      video: { deviceId: { exact: device }, width: { ideal: f.w }, height: { ideal: f.h }, frameRate: { ideal: f.fps }, pan: true, tilt: true, zoom: true },
     })
     track = stream.getVideoTracks()[0]
     video.srcObject = stream

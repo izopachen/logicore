@@ -12,10 +12,10 @@
   const start = cam.start
   const plain = (s) => (s || '').toLowerCase().replace(/\(.*?\)|[^a-z0-9]+/g, ' ').trim()
 
-  // the USB camera behind the web view's track: same name, or the only one there is
+  // the Logitech USB camera behind the web view's track: same name, or the only one there is
   async function find(label) {
     let list = []
-    try { list = await call('list') } catch (e) { return null }
+    try { list = (await call('list')).filter((c) => c.vendor_id === 0x046d) } catch (e) { return null }
     const want = plain(label)
     return list.find((c) => plain(c.name) === want) ||
       list.find((c) => want && (want.includes(plain(c.name)) || plain(c.name).includes(want))) ||

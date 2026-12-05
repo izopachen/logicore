@@ -810,7 +810,7 @@
     all.forEach((r, i) => {
       const b = el('button', 'unit')
       b.style.animationDelay = Math.min(i, 6) * 45 + 'ms'
-      b.append(T.picture(r.name, 'shot'), el('div', 'unit-name', r.name), statusDot(r))
+      b.append(T.picture(r.name, 'shot', r.kind), el('div', 'unit-name', r.name), statusDot(r))
       b.onclick = () => go(r.id)
       track.append(b)
     })
@@ -880,7 +880,7 @@
       const b = el('button', 'line' + (r.awake ? '' : ' dim'))
       const batt = el('span', 'cell batt')
       if (r.awake && r.pct != null) batt.append(T.icon('battery'), document.createTextNode(r.pct + '%'))
-      b.append(T.picture(r.name, 'mini'), el('span', 'cell name', r.name), el('span', 'cell kind', r.kind), el('span', 'cell', r.awake ? r.via : ''), batt, statusDot(r))
+      b.append(T.picture(r.name, 'mini', r.kind), el('span', 'cell name', r.name), el('span', 'cell kind', r.kind), el('span', 'cell', r.awake ? r.via : ''), batt, statusDot(r))
       b.onclick = () => go(r.id)
       list.append(b)
     }
@@ -900,7 +900,7 @@
     const left = el('div', 'left')
     // the picture sits on the centre line, its status hangs underneath without shifting it
     const prod = el('div', 'prod' + (extraLeft ? ' wide' : ''))
-    prod.append(extraLeft || T.picture(r.name, 'hero'), meta)
+    prod.append(extraLeft || T.picture(r.name, 'hero', r.kind), meta)
     left.append(prod)
     page.append(left, rightSide)
     $view.append(head, page)
@@ -1435,7 +1435,7 @@
     f.chans = f.chans || {}
     for (const d of follow) {
       const fr = el('div', 'frow dev' + (d.present ? '' : ' away'))
-      fr.append(T.picture(d.name, 'mini'))
+      fr.append(T.picture(d.name, 'mini', String(d.key).split(':')[0])) // a device key is kind:name
       const t = el('div', 'ftext')
       t.append(el('span', 'fname', d.name), el('span', 'fhint', d.present ? 'Here on channel ' + (d.here + 1) : 'On another computer'))
       fr.append(t)
