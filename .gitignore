@@ -10,3 +10,4 @@ Thumbs.db
 target/
 src-tauri/target/
 src-tauri/gen/
+.xano/
