@@ -451,3 +451,13 @@ button.line:hover { border-color: var(--line); background: rgba(255, 255, 255, .
 .update-bar.loose i { width: 35%; transform: none; animation: loose 1.2s ease-in-out infinite; }
 @keyframes loose { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
 .btn:disabled { opacity: .55; cursor: default; }
+
+/* macro steps: kind, value, remove */
+.step { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; }
+.step .drop { width: 132px; flex: none; }
+.step .field { flex: 1; width: auto; min-width: 0; }
+.step .field.ms { flex: none; width: 96px; }
+.step .unit { font-size: 12px; color: var(--soft); }
+.step-x { margin-left: auto; flex: none; width: 28px; height: 28px; display: grid; place-items: center; border: 0; background: none; color: var(--soft); cursor: pointer; padding: 0; }
+.step-x .ic { width: 14px; height: 14px; }
+.step-x:hover { color: #fff; }

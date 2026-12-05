@@ -100,6 +100,29 @@ mod os {
         unsafe { SendInput(list.len() as u32, list.as_ptr(), std::mem::size_of::<INPUT>() as i32) == list.len() as u32 }
     }
 
+    /// type text as itself, whatever the keyboard layout: each character goes as a unicode key press
+    pub fn type_text(text: &str) -> bool {
+        let mut list: Vec<INPUT> = vec![];
+        for ch in text.chars() {
+            if ch == '\n' {
+                list.push(key(13, false));
+                list.push(key(13, true));
+                continue;
+            }
+            if ch == '\r' {
+                continue;
+            }
+            let mut buf = [0u16; 2];
+            for unit in ch.encode_utf16(&mut buf) {
+                for up in [false, true] {
+                    let flags = KEYEVENTF_UNICODE | if up { KEYEVENTF_KEYUP } else { 0 };
+                    list.push(INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: 0, wScan: *unit, dwFlags: flags, time: 0, dwExtraInfo: 0 } } });
+                }
+            }
+        }
+        list.chunks(200).all(|c| unsafe { SendInput(c.len() as u32, c.as_ptr(), std::mem::size_of::<INPUT>() as i32) == c.len() as u32 })
+    }
+
     pub fn cursor() -> Option<(f64, f64)> {
         let mut p = POINT { x: 0, y: 0 };
         (unsafe { GetCursorPos(&mut p) } != 0).then_some((p.x as f64, p.y as f64))
@@ -239,6 +262,29 @@ mod os {
         true
     }
 
+    /// type text as itself: the characters ride on key events, a few at a time
+    pub fn type_text(text: &str) -> bool {
+        let Ok(src) = CGEventSource::new(CGEventSourceStateID::HIDSystemState) else { return false };
+        for (i, line) in text.split('\n').enumerate() {
+            if i > 0 {
+                for down in [true, false] {
+                    let Ok(ev) = CGEvent::new_keyboard_event(src.clone(), 36, down) else { return false };
+                    ev.post(CGEventTapLocation::HID);
+                }
+            }
+            let units: Vec<u16> = line.trim_end_matches('\r').encode_utf16().collect();
+            for chunk in units.chunks(20) {
+                for down in [true, false] {
+                    let Ok(ev) = CGEvent::new_keyboard_event(src.clone(), 0, down) else { return false };
+                    ev.set_string_from_utf16_unchecked(chunk);
+                    ev.post(CGEventTapLocation::HID);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(4));
+            }
+        }
+        true
+    }
+
     pub fn cursor() -> Option<(f64, f64)> {
         let src = CGEventSource::new(CGEventSourceStateID::CombinedSessionState).ok()?;
         let p = CGEvent::new(src).ok()?.location();
@@ -295,6 +341,9 @@ mod os {
     pub fn send(_: &str) -> bool {
         false
     }
+    pub fn type_text(_: &str) -> bool {
+        false
+    }
     pub fn cursor() -> Option<(f64, f64)> {
         None
     }
@@ -317,4 +366,4 @@ mod os {
     }
 }
 
-pub use os::{allowed, ctrl_down, cursor, kind, screens, send, warp};
+pub use os::{allowed, ctrl_down, cursor, kind, screens, send, type_text, warp};

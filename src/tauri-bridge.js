@@ -16,6 +16,7 @@
   const flowFns = []
   window.tether = {
     sendKeys: (combo) => invoke('keys', { combo: String(combo) }),
+    typeText: (text) => invoke('type_text', { text: String(text) }),
     showRing: (cfg) => invoke('ring', { cfg }),
     pickRing: (slot) => invoke('ring_pick', { slot }),
     report: (text) => invoke('report', { text: String(text) }),

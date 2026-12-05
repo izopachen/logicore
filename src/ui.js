@@ -274,6 +274,153 @@
     return plainRow('Shortcut', box, 'sub')
   }
 
+  // ---------- macros ----------
+
+  // what a pressed key is called in a shortcut, the way the shortcuts here are written
+  const KEYNAME = { ArrowLeft: 'Left', ArrowRight: 'Right', ArrowUp: 'Up', ArrowDown: 'Down', ' ': 'Space', Escape: 'Esc', Delete: 'Delete', Backspace: 'Backspace',
+    Enter: 'Enter', Tab: 'Tab', Home: 'Home', End: 'End', PageUp: 'PageUp', PageDown: 'PageDown', Insert: 'Insert', '+': 'Plus', '-': 'Minus', ',': 'Comma', '.': 'Period' }
+  const keyName = (e) => KEYNAME[e.key] || (/^F\d{1,2}$/.test(e.key) ? e.key : e.key.length === 1 ? e.key.toUpperCase() : null)
+  let recording = null // the macro being recorded, and where its keys go
+
+  const REPEATS = [[1, 'Once'], [2, 'Twice'], [3, '3 times'], [5, '5 times'], [10, '10 times'], ['toggle', 'Until pressed again']]
+  const STEP_KINDS = [{ v: 'keys', label: 'Shortcut' }, { v: 'text', label: 'Type text' }, { v: 'wait', label: 'Wait' }]
+
+  // the rows that edit one macro, under the button or ring slot that runs it
+  function macroRows(id, again) {
+    const m = T.macros.get(id)
+    if (!m) return []
+    const keep = (redraw) => {
+      T.macros.save(m)
+      if (redraw) again()
+    }
+    const rows = []
+
+    const name = el('input', 'field')
+    name.value = m.name
+    name.onchange = () => {
+      m.name = name.value.trim() || m.name
+      keep(true)
+    }
+    rows.push(plainRow('Macro name', name, 'sub'))
+
+    m.steps.forEach((step, i) => {
+      const box = el('div', 'step')
+      box.append(makeDrop(STEP_KINDS, step.t, (v) => {
+        m.steps[i] = v === 'keys' ? { t: 'keys', combo: '' } : v === 'text' ? { t: 'text', text: '' } : { t: 'wait', ms: 500 }
+        keep(true)
+      }))
+      const input = el('input', 'field')
+      if (step.t === 'keys') {
+        input.placeholder = 'Ctrl+C'
+        input.value = step.combo || ''
+        input.onchange = () => { step.combo = input.value.trim(); keep() }
+      } else if (step.t === 'text') {
+        input.placeholder = 'Text to type'
+        input.value = step.text || ''
+        input.onchange = () => { step.text = input.value; keep() }
+      } else {
+        input.inputMode = 'numeric'
+        input.classList.add('ms')
+        input.value = step.ms
+        input.onchange = () => {
+          step.ms = Math.max(0, Math.min(60000, Math.round(+input.value.replace(/[^\d]/g, '') || 0)))
+          input.value = step.ms
+          keep()
+        }
+        box.append(input, el('span', 'unit', 'ms'))
+      }
+      if (step.t !== 'wait') box.append(input)
+      const x = el('button', 'step-x')
+      x.title = 'Remove step'
+      x.append(T.icon('close'))
+      x.onclick = () => {
+        m.steps.splice(i, 1)
+        keep(true)
+      }
+      box.append(x)
+      rows.push(plainRow('Step ' + (i + 1), box, 'sub'))
+    })
+
+    // adding steps by hand, or by pressing them
+    const add = el('div', 'seg')
+    for (const [t, label, step] of [['keys', 'Shortcut', { t: 'keys', combo: '' }], ['text', 'Text', { t: 'text', text: '' }], ['wait', 'Wait', { t: 'wait', ms: 500 }]]) {
+      const b = el('button', null, label)
+      b.onclick = () => {
+        m.steps.push(Object.assign({}, step))
+        keep(true)
+      }
+      add.append(b)
+    }
+    const rec = el('button', recording && recording.id === m.id ? 'on' : '', recording && recording.id === m.id ? 'Stop recording' : 'Record')
+    rec.onclick = () => {
+      if (recording && recording.id === m.id) recording = null
+      else recording = { id: m.id, last: 0 }
+      again()
+    }
+    add.append(rec)
+    rows.push(plainRow(recording && recording.id === m.id ? 'Press the keys now' : 'Add a step', add, 'sub'))
+
+    const rep = makeDrop(REPEATS.map(([v, label]) => ({ v: String(v), label })), String(m.repeat || 1), (v) => {
+      m.repeat = v === 'toggle' ? 'toggle' : +v
+      keep(true)
+    })
+    rows.push(plainRow('Repeat', rep, 'sub'))
+
+    const end = el('div', 'combo')
+    // a few seconds first, to click into the app it should run in
+    const tryIt = el('button', 'btn', T.macros.running(m.id) ? 'Stop' : 'Try in 3 seconds')
+    tryIt.onclick = () => {
+      if (T.macros.running(m.id)) return T.macros.run(m.id)
+      tryIt.textContent = 'Starting'
+      setTimeout(() => T.macros.run(m.id), 3000)
+    }
+    const del = el('button', 'btn', 'Delete macro')
+    del.onclick = () => {
+      T.macros.remove(m.id)
+      // whatever ran it goes back to its own default
+      const binds = store.get('binds', {})
+      for (const dk of Object.keys(binds)) {
+        for (const cid of Object.keys(binds[dk])) {
+          const b = binds[dk][cid]
+          if (b.type === 'macro' && b.id === m.id) delete binds[dk][cid]
+          else for (const d of ['up', 'down', 'left', 'right', 'click']) if (b[d] && b[d].type === 'macro' && b[d].id === m.id) delete b[d]
+        }
+      }
+      store.set('binds', binds)
+      const r = store.get('ring', {})
+      if (r.slots) T.ring.set(r.size || 'medium', r.slots.map((c) => (c === 'macro:' + m.id ? '' : c)))
+      again()
+    }
+    end.append(tryIt, del)
+    rows.push(plainRow(m.steps.length ? m.steps.length + (m.steps.length === 1 ? ' step' : ' steps') : 'No steps yet', end, 'sub'))
+    return rows
+  }
+
+  // recording: keys pressed anywhere in the window become steps; letters typed in a row become one text step
+  addEventListener('keydown', (e) => {
+    if (!recording) return
+    const m = T.macros.get(recording.id)
+    if (!m || ['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) return
+    e.preventDefault()
+    e.stopPropagation()
+    const name = keyName(e)
+    if (!name) return
+    const now = performance.now()
+    const gap = recording.last ? now - recording.last : 0
+    recording.last = now
+    if (gap > 400) m.steps.push({ t: 'wait', ms: Math.min(5000, Math.round(gap / 50) * 50) })
+    const mods = [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.metaKey && 'Win', e.shiftKey && 'Shift'].filter(Boolean)
+    const plain = e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey
+    const last = m.steps[m.steps.length - 1]
+    if (plain && last && last.t === 'text' && gap <= 400) last.text += e.key
+    else if (plain) m.steps.push({ t: 'text', text: e.key })
+    else m.steps.push({ t: 'keys', combo: mods.concat(name).join('+') })
+    T.macros.save(m)
+    draw(true)
+  }, true)
+  // the try button follows the macro while it runs
+  T.onMacro = () => draw(true)
+
   // the diagnostics file next to the app: devices, buttons as the device reports them, recent activity
   function writeReport() {
     if (!(window.tether && window.tether.report) || demo) return
@@ -313,6 +460,7 @@
       rows.push(row)
 
       if (T.bindValue(bind) === 'custom') rows.push(comboRow(bind.combo, (combo) => set({ type: 'keys', combo })))
+      if (bind.type === 'macro') rows.push(...macroRows(bind.id, again))
       if (bind.type === 'gestures') {
         for (const [dir, label] of GESTURES) {
           const inner = bind[dir]
@@ -328,6 +476,7 @@
           if (T.bindValue(inner) === 'custom') {
             rows.push(comboRow(inner.combo, (combo) => set(Object.assign({}, bind, { [dir]: { type: 'keys', combo } }))))
           }
+          if (inner && inner.type === 'macro') rows.push(...macroRows(inner.id, again))
         }
       }
     }
@@ -481,7 +630,7 @@
   let ringSlot = 0
   function ringRows(again) {
     const cfg = T.ring.get()
-    const combos = cfg.slots.map((x) => (x ? x.combo : ''))
+    const combos = cfg.slots.map((x) => (x ? (x.macro ? 'macro:' + x.macro : x.combo) : ''))
     const save = (size, list) => {
       T.ring.set(size, list)
       again()
@@ -495,8 +644,9 @@
 
     const names = ['Top', 'Top right', 'Right', 'Bottom right', 'Bottom', 'Bottom left', 'Left', 'Top left']
     const now = cfg.slots[ringSlot]
-    const known = now && T.SHORTCUTS.some((x) => x.combo === now.combo)
-    const options = [{ v: '', label: 'Empty' }].concat(T.SHORTCUTS.map((x) => ({ v: x.combo, label: x.label })), [{ v: 'custom', label: 'Custom shortcut' }])
+    const known = now && (now.macro || T.SHORTCUTS.some((x) => x.combo === now.combo))
+    const options = [{ v: '', label: 'Empty' }].concat(T.SHORTCUTS.map((x) => ({ v: x.combo, label: x.label })), [{ v: 'custom', label: 'Custom shortcut' }],
+      T.macros.all().map((m) => ({ v: 'macro:' + m.id, label: 'Macro: ' + m.name })), [{ v: 'macro-new', label: 'New macro' }])
     const put = (combo) => {
       const list = combos.slice()
       list[ringSlot] = combo
@@ -504,9 +654,11 @@
     }
     const rows = [
       disc,
-      plainRow(names[ringSlot] + ' slot', makeDrop(options, !now ? '' : known ? now.combo : 'custom', (v) => put(v === 'custom' ? 'Ctrl+Shift+P' : v))),
+      plainRow(names[ringSlot] + ' slot', makeDrop(options, !now ? '' : now.macro ? 'macro:' + now.macro : known ? now.combo : 'custom',
+        (v) => put(v === 'custom' ? 'Ctrl+Shift+P' : v === 'macro-new' ? 'macro:' + T.macros.make().id : v))),
     ]
     if (now && !known) rows.push(comboRow(now.combo, put))
+    if (now && now.macro) rows.push(...macroRows(now.macro, again))
 
     const seg = el('div', 'seg')
     for (const size of ['small', 'medium', 'large']) {

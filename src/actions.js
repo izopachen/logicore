@@ -8,6 +8,7 @@
   // talks to the desktop shell; in a plain browser these simply do nothing
   const shell = window.tether || {
     sendKeys() {},
+    typeText() {},
     // no desktop shell: show the ring inside the page so it can at least be seen
     showRing(cfg) {
       const veil = document.createElement('div')
@@ -37,6 +38,11 @@
     get() {
       const r = store.get('ring', {})
       const slots = (r.slots || DEFAULT_RING).map((combo) => {
+        // a slot can hold a macro, written macro:<id>
+        if (combo && combo.startsWith('macro:')) {
+          const m = T.macros.get(combo.slice(6))
+          return m ? { macro: m.id, label: m.name, icon: 'macro' } : null
+        }
         const known = T.SHORTCUTS.find((s) => s.combo === combo)
         return combo ? { combo, label: known ? known.label : combo, icon: known ? known.icon : 'star' } : null
       })
@@ -148,18 +154,86 @@
       if (!inner && key.rawXY) out.push({ v: 'gestures', label: 'Gestures' })
       for (const s of T.SHORTCUTS) out.push({ v: 'keys:' + s.combo, label: s.label })
       out.push({ v: 'custom', label: 'Custom shortcut' })
+      for (const m of T.macros.all()) out.push({ v: 'macro:' + m.id, label: 'Macro: ' + m.name })
+      out.push({ v: 'macro-new', label: 'New macro' })
     }
     return out
   }
   T.bindValue = (b) =>
-    !b || b.type === 'default' ? 'default' : b.type === 'remap' ? 'remap:' + b.to : b.type === 'keys' ? (T.SHORTCUTS.some((s) => s.combo === b.combo) ? 'keys:' + b.combo : 'custom') : b.type
+    !b || b.type === 'default' ? 'default' : b.type === 'remap' ? 'remap:' + b.to : b.type === 'macro' ? 'macro:' + b.id : b.type === 'keys' ? (T.SHORTCUTS.some((s) => s.combo === b.combo) ? 'keys:' + b.combo : 'custom') : b.type
   T.bindFrom = (v, old) => {
     if (v.startsWith('remap:')) return { type: 'remap', to: +v.slice(6) }
     if (v.startsWith('keys:')) return { type: 'keys', combo: v.slice(5) }
+    if (v.startsWith('macro:')) return { type: 'macro', id: v.slice(6) }
+    if (v === 'macro-new') return { type: 'macro', id: T.macros.make().id }
     if (v === 'custom') return { type: 'keys', combo: (old && old.type === 'keys' && old.combo) || '' }
     if (v === 'gestures') return old && old.type === 'gestures' ? old : { type: 'gestures' }
     return { type: v }
   }
+
+  // ---------- macros ----------
+  // A macro is a list of steps: a shortcut, text typed as itself, or a pause. It lives in one
+  // library, so the same macro can sit on several buttons, a gesture and a ring slot.
+
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+  const running = new Map() // id -> { stop }
+  T.macros = {
+    all: () => store.get('macros', []),
+    get: (id) => T.macros.all().find((m) => m.id === id),
+    save(m) {
+      const list = T.macros.all().filter((x) => x.id !== m.id)
+      const at = T.macros.all().findIndex((x) => x.id === m.id)
+      list.splice(at < 0 ? list.length : at, 0, m)
+      store.set('macros', list)
+    },
+    remove(id) {
+      store.set('macros', T.macros.all().filter((m) => m.id !== id))
+    },
+    make() {
+      const n = T.macros.all().length + 1
+      const m = { id: 'm' + Date.now().toString(36), name: 'Macro ' + n, steps: [], repeat: 1 }
+      T.macros.save(m)
+      return m
+    },
+    running: (id) => running.has(id),
+    // pressing the button again while it runs stops it, which is how 'until pressed again' ends
+    async run(id) {
+      const m = T.macros.get(id)
+      if (!m || !m.steps.length) return
+      if (running.has(id)) {
+        running.get(id).stop = true
+        return
+      }
+      const st = { stop: false }
+      running.set(id, st)
+      if (T.onMacro) T.onMacro()
+      try {
+        const times = m.repeat === 'toggle' ? Infinity : Math.max(1, +m.repeat || 1)
+        for (let n = 0; n < times && !st.stop; n++) {
+          for (const step of m.steps) {
+            if (st.stop) break
+            if (step.t === 'keys' && step.combo) await shell.sendKeys(step.combo)
+            else if (step.t === 'text' && step.text) await shell.typeText(step.text)
+            else if (step.t === 'wait') {
+              // long pauses in short slices, so a stop lands quickly
+              let left = Math.min(60000, Math.max(0, +step.ms || 0))
+              while (left > 0 && !st.stop) {
+                await sleep(Math.min(left, 100))
+                left -= 100
+              }
+            }
+            // a little room between steps, so the app on the other end keeps up
+            await sleep(30)
+          }
+        }
+      } finally {
+        running.delete(id)
+        if (T.onMacro) T.onMacro()
+      }
+    },
+  }
+  // a macro picked from the Actions Ring comes back here to run
+  if (window.__TAURI__) window.__TAURI__.event.listen('ring-macro', (e) => T.macros.run(e.payload))
 
   // ---------- running actions ----------
 
@@ -178,6 +252,7 @@
   T.run = async function (dev, a) {
     if (!a) return
     if (a.type === 'keys' && a.combo) shell.sendKeys(a.combo)
+    else if (a.type === 'macro') await T.macros.run(a.id)
     else if (a.type === 'ring') shell.showRing(T.ring.get())
     else if (a.type === 'dpi-cycle') {
       await nudge(dev, 'dpi', (s) => {

@@ -22,6 +22,14 @@ fn keys(combo: String) {
     }
 }
 
+/// a macro's text, typed as itself
+#[tauri::command]
+fn type_text(text: String) {
+    if input::allowed(true) {
+        input::type_text(&text);
+    }
+}
+
 #[derive(Deserialize, Clone, serde::Serialize)]
 struct Slot {
     combo: Option<String>,
@@ -99,8 +107,16 @@ fn ring_pick(app: AppHandle, ring: tauri::State<'_, Ring>, slot: i64) {
     if let Some(w) = app.get_webview_window("ring") {
         let _ = w.hide();
     }
-    let combo = ring.slots.lock().unwrap().get(slot.max(0) as usize).cloned().flatten().and_then(|s| s.combo).filter(|_| slot >= 0);
-    if let Some(combo) = combo {
+    let picked = ring.slots.lock().unwrap().get(slot.max(0) as usize).cloned().flatten().filter(|_| slot >= 0);
+    // a macro slot: the page runs macros, once the ring is gone
+    if let Some(id) = picked.as_ref().and_then(|s| s.rest.get("macro")).and_then(|v| v.as_str()).map(String::from) {
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(80));
+            let _ = app.emit_to("main", "ring-macro", id);
+        });
+        return;
+    }
+    if let Some(combo) = picked.and_then(|s| s.combo) {
         // the ring has to be gone first, so the shortcut lands in the app underneath
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(80));
@@ -200,6 +216,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             keys,
+            type_text,
             ring,
             ring_pick,
             report,
