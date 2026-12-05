@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-set-auto"
+description = "Enables the set_auto command without any pre-configured scope."
+commands.allow = ["set_auto"]
+
+[[permission]]
+identifier = "deny-set-auto"
+description = "Denies the set_auto command without any pre-configured scope."
+commands.deny = ["set_auto"]

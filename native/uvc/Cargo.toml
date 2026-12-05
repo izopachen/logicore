@@ -1,0 +1,23 @@
+[package]
+name = "logicore-uvc"
+version = "0.1.0"
+edition = "2021"
+description = "Webcam controls (zoom, focus, exposure, white balance...) straight over USB, for where the web view has none"
+license = "UNLICENSED"
+publish = false
+# lets the app find this plugin's permissions
+links = "tauri-plugin-uvc"
+
+[features]
+default = []
+# the Tauri commands; the core builds and tests without Tauri
+tauri = ["dep:tauri", "dep:serde_json", "dep:tauri-plugin"]
+
+[dependencies]
+rusb = { version = "0.9", features = ["vendored"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", optional = true }
+tauri = { version = "2", optional = true, default-features = false }
+
+[build-dependencies]
+tauri-plugin = { version = "2", features = ["build"], optional = true }
