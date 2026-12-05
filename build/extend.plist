@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-<key>NSCameraUsageDescription</key><string>Logicore shows your webcam's picture while you adjust it.</string>
-<key>NSAppleEventsUsageDescription</key><string>Logicore presses the shortcuts you assign to your mouse and keyboard buttons.</string>
-<key>NSLocalNetworkUsageDescription</key><string>Logicore finds your other computers on this network for Flow, so one mouse and keyboard can move between them.</string>
-</dict></plist>

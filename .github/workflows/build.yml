@@ -1,10 +1,10 @@
-# Builds the Tauri app for Windows and both kinds of Mac on every push to the tauri branch.
+# Builds Logicore for Windows and both kinds of Mac on every push to main.
 # The installers are under the run's Artifacts on GitHub (Actions tab).
 name: Build
 
 on:
   push:
-    branches: [tauri]
+    branches: [main]
   workflow_dispatch:
 
 jobs:
