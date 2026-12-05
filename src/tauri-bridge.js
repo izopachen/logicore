@@ -27,6 +27,27 @@
     flowJoin: (id, code) => invoke('flow_join', { id: String(id), code: String(code) }),
     flowUnpair: (id) => invoke('flow_unpair', { id: String(id) }),
     onFlow: (fn) => flowFns.push(fn),
+    // new versions from GitHub Releases; the page asks first, then this downloads, installs and restarts
+    update: {
+      version: () => tauri.app.getVersion(),
+      check: async () => {
+        const u = await tauri.updater.check()
+        if (!u) return null
+        return {
+          version: u.version,
+          install: async (onProgress) => {
+            let total = 0
+            let got = 0
+            await u.downloadAndInstall((e) => {
+              if (e.event === 'Started') total = e.data.contentLength || 0
+              else if (e.event === 'Progress') got += e.data.chunkLength
+              onProgress(total ? Math.min(1, got / total) : null)
+            })
+            await tauri.process.relaunch()
+          },
+        }
+      },
+    },
   }
   if (!ring) {
     listen('flow', (e) => flowFns.forEach((fn) => fn(e.payload.ch, e.payload.data)))

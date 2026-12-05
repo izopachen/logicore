@@ -1520,6 +1520,30 @@
       }
     }
     line('Diagnostics', 'Everything the app can see, for when a device is missing', copy)
+
+    // the version, and a way to look for a new one now
+    const up = T.update
+    if (up && up.available()) {
+      const btn = el('button', 'btn', 'Check for updates')
+      const hint = el('span', 'cell')
+      const row = el('div', 'line static')
+      row.append(el('span', 'cell name', 'Version ' + (up.version() || '')), hint, btn)
+      list.append(row)
+      // painted on every change until the page is redrawn and the row is gone
+      let stop = null
+      const paint = () => {
+        if (stop && !row.isConnected) return stop()
+        row.firstChild.textContent = 'Version ' + (up.version() || '')
+        const f = up.found()
+        hint.textContent = up.status() || 'Logicore looks for new versions every few hours'
+        btn.textContent = up.installing() ? 'Updating' : f ? 'Update to ' + f.version : up.status() === 'Checking' ? 'Checking' : 'Check for updates'
+        btn.classList.toggle('solid', !!f && !up.installing())
+        btn.disabled = up.installing() || up.status() === 'Checking'
+      }
+      btn.onclick = () => (up.found() ? up.install() : up.check())
+      paint()
+      stop = up.watch(paint)
+    }
     $view.append(list, el('pre', 'report', text))
   }
 
