@@ -147,6 +147,29 @@ fn ready(app: AppHandle) {
     }
 }
 
+/// PRO mice keep their buttons in their own memory; a button set to a macro or
+/// the ring sends a spare key (F13 to F20), caught here while the app runs.
+/// One press is one event, however long the button is held.
+#[tauri::command]
+fn pro_keys(app: AppHandle, list: Vec<String>) {
+    use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
+    let gs = app.global_shortcut();
+    let _ = gs.unregister_all();
+    let held = std::sync::Arc::new(Mutex::new(std::collections::HashSet::<String>::new()));
+    for combo in list {
+        let Ok(sc) = combo.replace("Ctrl+", "Control+").parse::<Shortcut>() else { continue };
+        let held = held.clone();
+        let _ = gs.on_shortcut(sc, move |app, _sc, ev| {
+            let mut held = held.lock().unwrap();
+            if ev.state() == ShortcutState::Released {
+                held.remove(&combo);
+            } else if held.insert(combo.clone()) {
+                let _ = app.emit_to("main", "pro-key", combo.clone());
+            }
+        });
+    }
+}
+
 #[tauri::command]
 fn legacy_settings() -> serde_json::Map<String, serde_json::Value> {
     legacy::read()
@@ -165,6 +188,7 @@ pub fn run() {
         // updates from GitHub Releases; the page asks before installing
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .setup(|app| {
             #[cfg(target_os = "macos")]
             app.handle().plugin(logicore_uvc::tauri_plugin::init())?;
@@ -222,6 +246,7 @@ pub fn run() {
             report,
             ready,
             legacy_settings,
+            pro_keys,
             hid::hid_list,
             hid::hid_open,
             hid::hid_write,

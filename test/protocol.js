@@ -3,7 +3,7 @@ global.window = global
 global.location = { search: '?demo' }
 const mem = {}
 global.localStorage = { getItem: (k) => (k in mem ? mem[k] : null), setItem: (k, v) => (mem[k] = String(v)) }
-for (const f of ['store', 'controls', 'hidpp', 'settings', 'actions', 'demo']) require('../src/' + f + '.js')
+for (const f of ['store', 'controls', 'hidpp', 'settings', 'onboard', 'actions', 'demo']) require('../src/' + f + '.js')
 const T = global.T
 const assert = require('assert')
 const tick = () => new Promise((r) => setTimeout(r, 30))
@@ -24,6 +24,27 @@ const tick = () => new Promise((r) => setTimeout(r, 30))
   await set(sl, 'hitsact0').write(7)
   await set(sl, 'hitsrt0').write(5)
   await set(sl, 'hitshap1').write(0)
+  await set(sl, 'hitsrt1').write(0)
+  // PRO buttons live in the onboard profile
+  const names = sl.keys.map((k) => k.name + (k.shift ? '*' : ''))
+  console.log('pro keys', names.join(', '))
+  assert.ok(names.includes('Back button (G4)') && names.includes('Forward button (G5)*'))
+  const g4 = sl.keys.find((k) => k.name === 'Back button (G4)' && !k.shift)
+  const g5 = sl.keys.find((k) => k.name === 'Forward button (G5)' && !k.shift)
+  await Promise.all([T.setBind(sl, g4, { type: 'keys', combo: 'Ctrl+Shift+P' }), T.setBind(sl, g5, { type: 'func', fn: 0x0b })])
+  await T.setBind(sl, sl.keys.find((k) => k.name === 'Back button (G4)' && k.shift), { type: 'macro', id: 'm1' })
+  const ob = sl.ob
+  assert.strictEqual(ob.sector, 1)
+  assert.deepStrictEqual(Array.from(ob.bytes.slice(32 + 12, 32 + 16)), [0x80, 0x02, 0x03, 0x13])
+  assert.deepStrictEqual(Array.from(ob.bytes.slice(32 + 16, 32 + 20)), [0x90, 0x0b, 0xff, 0x00])
+  assert.deepStrictEqual(Array.from(ob.bytes.slice(96 + 12, 96 + 16)), [0x80, 0x02, 0x00, 0x68]) // F13
+  const crc = T.onboard.crc16(ob.bytes.slice(0, 254))
+  assert.strictEqual((ob.bytes[254] << 8) | ob.bytes[255], crc)
+  assert.strictEqual(T.onboard.crc16(new TextEncoder().encode('123456789')), 0x29b1)
+  assert.strictEqual(set(sl, 'onboard').value, 1)
+  await set(sl, 'dpi').write(3200)
+  await new Promise((r) => setTimeout(r, 500))
+  assert.strictEqual(ob.bytes[3 + ob.bytes[1] * 2] | (ob.bytes[4 + ob.bytes[1] * 2] << 8), 3200)
   const dpi = set(sl, 'dpi')
   assert.strictEqual(dpi.values[0], 100)
   assert.strictEqual(dpi.values[dpi.values.length - 1], 32000)

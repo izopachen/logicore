@@ -67,7 +67,17 @@
 
   T.loadKeys = async function (dev) {
     dev.keys = []
-    if (!dev.has(F.BUTTONS)) return
+    if (!dev.has(F.BUTTONS)) {
+      // PRO mice keep their buttons in the onboard profile instead
+      if (dev.has(F.ONBOARD) && T.onboard) {
+        try {
+          dev.keys = await T.onboard.keys(dev)
+        } catch (e) {
+          dev.keysNote = 'Buttons: ' + e.message
+        }
+      }
+      return
+    }
     const count = (await dev.call(F.BUTTONS, 0))[0]
     for (let i = 0; i < count; i++) {
       const r = await dev.call(F.BUTTONS, 1, [i])
@@ -94,6 +104,7 @@
 
   // what the device itself says a button is doing right now
   T.readBind = async function (dev, key) {
+    if (key.pro) return null
     const r = await dev.call(F.BUTTONS, 2, [key.cid >> 8, key.cid & 0xff])
     key.now = { flags: r[2], remap: u16(r, 3) }
     return key.now
@@ -116,8 +127,11 @@
   }
 
   T.setBind = async function (dev, key, bind) {
-    await write(dev, key, bind)
-    try {
+    if (key.pro) {
+      await T.onboard.setBind(dev, key, bind)
+      note(dev.name + ': ' + key.name + (key.shift ? ' (G-SHIFT)' : '') + ' written to onboard profile as ' + JSON.stringify(bind))
+    } else await write(dev, key, bind)
+    if (!key.pro) try {
       const now = await T.readBind(dev, key)
       note(dev.name + ': ' + key.name + ' set to ' + JSON.stringify(bind) + ', device reports flags ' + now.flags.toString(2).padStart(8, '0') + ' remap ' + hex(now.remap))
     } catch (e) {
@@ -134,7 +148,7 @@
   T.applyBinds = async function (dev) {
     const mine = binds(dev)
     for (const key of dev.keys) {
-      if (!mine[key.cid]) continue
+      if (!mine[key.cid] || key.pro) continue // the mouse keeps those itself
       try {
         await write(dev, key, mine[key.cid])
       } catch (e) {
@@ -146,12 +160,18 @@
   // dropdown choices for one key, and the way back from a choice to a binding
   T.bindChoices = function (dev, key, inner) {
     const out = [{ v: 'default', label: dev.kind === 'keyboard' ? 'Native function' : 'Default' }]
+    if (key.pro && !inner) {
+      // what the mouse can do by itself, with this app closed
+      for (const [mask, label] of Object.entries(T.onboard.MOUSE)) if (+mask > 2) out.push({ v: 'mouse:' + mask, label })
+      for (const [fn, label] of T.onboard.FUNCS) if (fn !== 0x0b || !key.shift) out.push({ v: 'func:' + fn, label })
+      out.push({ v: 'none', label: 'Nothing' })
+    }
     if (!inner) for (const t of T.remapTargets(dev, key)) out.push({ v: 'remap:' + t.cid, label: t.name })
     if (key.divertable || inner) {
       if (dev.settings.some((s) => s.id === 'dpi')) out.push({ v: 'dpi-cycle', label: 'Cycle DPI presets' })
       if (dev.settings.some((s) => s.id === 'wheelmode')) out.push({ v: 'wheel-mode', label: 'Switch wheel mode' })
       out.push({ v: 'ring', label: 'Actions Ring' })
-      if (!inner && key.rawXY) out.push({ v: 'gestures', label: 'Gestures' })
+      if (!inner && key.rawXY && !key.pro) out.push({ v: 'gestures', label: 'Gestures' })
       for (const s of T.SHORTCUTS) out.push({ v: 'keys:' + s.combo, label: s.label })
       out.push({ v: 'custom', label: 'Custom shortcut' })
       for (const m of T.macros.all()) out.push({ v: 'macro:' + m.id, label: 'Macro: ' + m.name })
@@ -160,9 +180,11 @@
     return out
   }
   T.bindValue = (b) =>
-    !b || b.type === 'default' ? 'default' : b.type === 'remap' ? 'remap:' + b.to : b.type === 'macro' ? 'macro:' + b.id : b.type === 'keys' ? (T.SHORTCUTS.some((s) => s.combo === b.combo) ? 'keys:' + b.combo : 'custom') : b.type
+    !b || b.type === 'default' ? 'default' : b.type === 'mouse' ? 'mouse:' + b.mask : b.type === 'func' ? 'func:' + b.fn : b.type === 'remap' ? 'remap:' + b.to : b.type === 'macro' ? 'macro:' + b.id : b.type === 'keys' ? (T.SHORTCUTS.some((s) => s.combo === b.combo) ? 'keys:' + b.combo : 'custom') : b.type
   T.bindFrom = (v, old) => {
     if (v.startsWith('remap:')) return { type: 'remap', to: +v.slice(6) }
+    if (v.startsWith('mouse:')) return { type: 'mouse', mask: +v.slice(6) }
+    if (v.startsWith('func:')) return { type: 'func', fn: +v.slice(5) }
     if (v.startsWith('keys:')) return { type: 'keys', combo: v.slice(5) }
     if (v.startsWith('macro:')) return { type: 'macro', id: v.slice(6) }
     if (v === 'macro-new') return { type: 'macro', id: T.macros.make().id }
@@ -260,6 +282,14 @@
         return list.length ? list[(list.indexOf(s.value) + 1) % list.length] : null
       })
     } else if (a.type === 'wheel-mode') await nudge(dev, 'wheelmode', (s) => (s.value === 2 ? 1 : 2))
+  }
+
+  // a PRO mouse button pressed one of the spare keys: run what is set on it
+  T.onProKey = function (combo) {
+    const who = T.onboard && T.onboard.owner(combo)
+    if (!who) return
+    const dev = T.findDevice && T.findDevice(who.devKey)
+    if (dev) T.run(dev, T.bindFor(dev, who.cid)).catch(() => {})
   }
 
   // ---------- what the device tells us ----------

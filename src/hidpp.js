@@ -421,6 +421,10 @@
     return found
   }
 
+  T.findDevice = (key) => {
+    for (const slots of known.values()) for (const d of slots.values()) if (d.key === key) return d
+    return null
+  }
   T.deviceAt = (ch, slot) => (known.get(ch) || new Map()).get(slot)
   T.F = F
   T.HidppError = HidppError

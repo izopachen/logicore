@@ -28,6 +28,8 @@
     flowJoin: (id, code) => invoke('flow_join', { id: String(id), code: String(code) }),
     flowUnpair: (id) => invoke('flow_unpair', { id: String(id) }),
     onFlow: (fn) => flowFns.push(fn),
+    // the spare keys PRO mouse buttons send for macros and the like
+    proKeys: (list) => invoke('pro_keys', { list }),
     // new versions from GitHub Releases; the page asks first, then this downloads, installs and restarts
     update: {
       version: () => tauri.app.getVersion(),
@@ -51,6 +53,7 @@
     },
   }
   if (!ring) {
+    listen('pro-key', (e) => window.T && window.T.onProKey && window.T.onProKey(e.payload))
     listen('flow', (e) => flowFns.forEach((fn) => fn(e.payload.ch, e.payload.data)))
     // devices that arrive from the other computer are looked for straight away
     listen('flow-arrived', () => [500, 1500, 3500].forEach((ms) => setTimeout(look, ms)))

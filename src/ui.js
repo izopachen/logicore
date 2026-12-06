@@ -444,9 +444,34 @@
 
   const GESTURES = [['up', 'Move up'], ['down', 'Move down'], ['left', 'Move left'], ['right', 'Move right'], ['click', 'Press']]
 
+  const proLayer = {} // dev key -> 'shift' while the G-SHIFT layer is shown
+
   function keyRows(dev, again) {
     const rows = []
+    const pro = dev.keys.some((k) => k.pro)
+    const hasShift = dev.keys.some((k) => k.shift)
+    const shift = hasShift && proLayer[dev.key] === 'shift'
+    if (pro) {
+      const onboard = dev.settings.find((x) => x.id === 'onboard')
+      const text = onboard && onboard.value !== 1
+        ? 'These are saved in the mouse and work in Onboard memory mode, which the first change switches on'
+        : 'Saved in the mouse, so they work on any computer. Macros and the Actions Ring need this app running'
+      rows.push(el('p', 'hint full pro-note', text))
+      if (hasShift) {
+        const seg = el('div', 'seg')
+        for (const [v, label] of [['', 'Default'], ['shift', 'G-SHIFT']]) {
+          const b = el('button', (proLayer[dev.key] || '') === v ? 'on' : '', label)
+          b.onclick = () => { proLayer[dev.key] = v; again() }
+          seg.append(b)
+        }
+        rows.push(plainRow('Layer', seg))
+        if (shift && !dev.keys.some((k) => !k.shift && T.bindFor(dev, k.cid).type === 'func' && T.bindFor(dev, k.cid).fn === 0x0b)) {
+          rows.push(el('p', 'hint full pro-note', 'Set one button to G-SHIFT (hold) on the Default layer, then hold it to use these'))
+        }
+      }
+    }
     for (const key of dev.keys) {
+      if (pro && !!key.shift !== shift) continue
       const bind = T.bindFor(dev, key.cid)
       const set = async (b) => {
         try {
@@ -489,6 +514,7 @@
   // where the buttons are on each picture, as fractions of its width and height
   const SPOTS = {
     'MX_Mice/MX_Master_3S_Graphite.png': { 0x52: [0.67, 0.2], 0xc4: [0.76, 0.39], 0x56: [0.36, 0.47], 0x53: [0.38, 0.59], 0xc3: [0.12, 0.7] },
+    'PRO_Series/PRO_X2_SUPERSTRIKE.png': { 0x1002: [0.5, 0.2], 0x1003: [0.03, 0.45], 0x1004: [0.03, 0.36] },
     'MX_Mice/MX_Master_4_Graphite.png': { 0x52: [0.66, 0.22], 0xc4: [0.76, 0.41], 0x56: [0.37, 0.36], 0x53: [0.34, 0.44], 0x1a0: [0.4, 0.69] },
   }
 
@@ -595,11 +621,13 @@
       const want = kb ? 'img/front/' + kb.file : img.dataset.usual
       if (img.getAttribute('src') !== want) img.src = want
     }
-    const map = kb ? boardSpots(dev, kb) : SPOTS[T.pictureFile(dev.name)]
+    const map = kb ? boardSpots(dev, kb) : Object.assign({}, SPOTS[T.pictureFile(dev.name)])
     if (!on || !map) return
 
     for (const key of dev.keys) {
-      if (!map[key.cid]) continue
+      const at = map[key.cid] || (key.shift && map[key.cid - 0x100])
+      if (!at || (key.pro && !!key.shift !== (proLayer[dev.key] === 'shift'))) continue
+      map[key.cid] = at
       const dot = el('i', kb ? 'spot key' : 'spot')
       dot.dataset.cid = key.cid
       dot.title = key.name
@@ -628,6 +656,341 @@
       focusBoard(null)
       if (img) img.onload = () => focusBoard() // its height is only known once it has loaded
     }
+  }
+
+  // ---------- HITS: analog clicks on PRO mice ----------
+
+  const HITS_FIELDS = {
+    act: { tab: 'Actuation point', icon: 'act', low: 'Light', high: 'Deep',
+      info: 'How far the button travels before it clicks. Lower clicks sooner with a lighter press' },
+    rt: { tab: 'Rapid trigger', icon: 'rt', low: 'Off', high: 'Fast',
+      info: 'How little the button has to rise before it can click again. Off resets at the actuation point' },
+    hap: { tab: 'Click haptics', icon: 'hap', low: 'Off', high: 'Strong',
+      info: 'The click you feel, played by the haptic motor under each button' },
+  }
+  // starting points, not anyone's settings: tune from here
+  const HITS_QUICK = [
+    { name: 'Balanced', v: [5, 0, 2] }, { name: 'Speed', v: [2, 4, 1] }, { name: 'Precise', v: [7, 2, 3] },
+    { name: 'Spam click', v: [1, 5, 1] }, { name: 'Quiet hands', v: [5, 0, 0] },
+  ]
+  const hitsAt = {} // dev key -> { tab, which }
+
+  const hitsNow = (dev) => [0, 1].map((b) => ['act', 'rt', 'hap'].map((f) => dev.hits.get(b, f)))
+  const hitsCode = (v) => 'HITS-' + v.map((b) => b.map((x) => x.toString(16)).join('')).join('-').toUpperCase()
+  function hitsParse(code) {
+    const m = /^\s*HITS-([0-9A-F]{3})-([0-9A-F]{3})\s*$/i.exec(code || '')
+    return m ? [m[1], m[2]].map((b) => [...b].map((c) => parseInt(c, 16))) : null
+  }
+  async function hitsApply(dev, v, name) {
+    for (const b of [0, 1]) for (const [i, f] of ['act', 'rt', 'hap'].entries()) {
+      if (dev.hits.get(b, f) !== v[b][i]) await dev.hits.set(b, f, v[b][i])
+    }
+    hitsName(dev, name)
+    for (const x of dev.settings) if (x.custom) remember(dev.key, x.id, x.value)
+  }
+  function hitsName(dev, name) {
+    const all = store.get('hitsname', {})
+    all[dev.key] = name
+    store.set('hitsname', all)
+  }
+  // what the mouse had the first time it was seen here, for the reset buttons
+  function hitsFirst(dev) {
+    const all = store.get('hitsfirst', {})
+    if (!all[dev.key]) { all[dev.key] = hitsNow(dev); store.set('hitsfirst', all) }
+    return all[dev.key]
+  }
+
+  function hitsRows(dev, again) {
+    const st = hitsAt[dev.key] || (hitsAt[dev.key] = { tab: 'act', which: 'both' })
+    hitsFirst(dev)
+    const box = el('div', 'hits full')
+    const changed = () => {
+      hitsName(dev, null)
+      for (const x of dev.settings) if (x.custom) remember(dev.key, x.id, x.value)
+      paintHits(dev)
+    }
+
+    const head = el('div', 'hits-head')
+    head.append(el('span', 'hits-name', store.get('hitsname', {})[dev.key] || 'Custom'))
+    box.append(head)
+
+    const sub = el('div', 'subtabs')
+    for (const [id, label] of [['act', 'Actuation point'], ['rt', 'Rapid trigger'], ['hap', 'Click haptics'], ['presets', 'Presets'], ['test', 'Test HITS']]) {
+      const b = el('button', st.tab === id ? 'on' : '', label)
+      b.onclick = () => { st.tab = id; again() }
+      sub.append(b)
+    }
+    box.append(sub)
+
+    const f = HITS_FIELDS[st.tab]
+    if (f) {
+      const pick = el('div', 'seg')
+      for (const [v, label] of [['both', 'Both (L+R)'], [0, 'Left'], [1, 'Right']]) {
+        const b = el('button', st.which === v ? 'on' : '', label)
+        b.onclick = () => { st.which = v; again() }
+        pick.append(b)
+      }
+      box.append(plainRow('Button', pick))
+
+      const btns = st.which === 'both' ? [0, 1] : [st.which]
+      const vals = btns.map((b) => dev.hits.get(b, st.tab))
+      const same = vals.every((v) => v === vals[0])
+      const min = dev.hits.min[st.tab]
+      const max = dev.hits.max[st.tab]
+
+      const card = el('div', 'hits-card')
+      const title = el('div', 'hits-title')
+      const info = T.icon('info')
+      info.title = f.info
+      title.append(T.icon(f.icon), el('span', null, f.tab), info)
+      card.append(title)
+
+      const line = el('div', 'hits-line')
+      const num = el('input', 'field num')
+      num.inputMode = 'numeric'
+      num.value = same ? vals[0] : '–'
+      const reset = el('button', 'iconbtn')
+      reset.title = 'Back to how this mouse came'
+      reset.append(T.icon('reset'))
+      line.append(num, reset)
+      card.append(line)
+
+      const slide = el('div', 'hits-slide')
+      const input = el('input')
+      input.type = 'range'
+      input.min = min
+      input.max = max
+      input.step = 1
+      input.value = same ? vals[0] : Math.round((vals[0] + vals[1]) / 2)
+      fill(input)
+      const ticks = el('div', 'ticks')
+      for (let i = min; i <= max; i++) ticks.append(el('i', +input.value === i ? 'on' : ''))
+      const ends = el('div', 'ends')
+      ends.append(el('span', null, f.low), el('span', null, f.high))
+      slide.append(input, ticks, ends)
+      card.append(slide)
+      box.append(card)
+
+      const put = async (v) => {
+        v = Math.max(min, Math.min(max, Math.round(v)))
+        num.value = v
+        input.value = v
+        fill(input)
+        ;[...ticks.children].forEach((t, i) => t.classList.toggle('on', i + min === v))
+        card.classList.remove('err')
+        try {
+          for (const b of btns) await dev.hits.set(b, st.tab, v)
+          changed()
+        } catch (e) {
+          console.warn('hits', e)
+          card.classList.add('err')
+        }
+      }
+      let timer = null
+      input.oninput = () => {
+        dragging = true
+        num.value = input.value
+        fill(input)
+        ;[...ticks.children].forEach((t, i) => t.classList.toggle('on', i + min === +input.value))
+        clearTimeout(timer)
+        timer = setTimeout(() => put(+input.value), 120)
+      }
+      input.onchange = () => { dragging = false; clearTimeout(timer); put(+input.value) }
+      num.onchange = () => {
+        const v = parseInt(num.value.replace(/[^\d]/g, ''), 10)
+        if (isNaN(v)) num.value = same ? vals[0] : '–'
+        else put(v)
+      }
+      num.onkeydown = (e) => e.key === 'Enter' && num.blur()
+      reset.onclick = async () => {
+        const first = hitsFirst(dev)
+        const i = ['act', 'rt', 'hap'].indexOf(st.tab)
+        card.classList.remove('err')
+        try {
+          for (const b of btns) await dev.hits.set(b, st.tab, first[b][i])
+          changed()
+        } catch (e) {
+          card.classList.add('err')
+        }
+        again()
+      }
+    } else if (st.tab === 'presets') {
+      box.append(...hitsPresetRows(dev, again))
+    } else {
+      box.append(hitsTest())
+    }
+    return [box]
+  }
+
+  function hitsPresetRows(dev, again) {
+    const out = []
+    const now = hitsNow(dev)
+    const summary = (v) => {
+      const s = el('span', 'hits-sum')
+      const f = (b) => b[0] + ' · ' + (b[1] ? b[1] : 'Off') + ' · ' + (b[2] ? b[2] : 'Off')
+      s.textContent = 'L ' + f(v[0]) + '   R ' + f(v[1])
+      return s
+    }
+    const apply = (v, name) => async () => {
+      try { await hitsApply(dev, v, name) } catch (e) { console.warn('hits preset', e) }
+      again()
+    }
+
+    out.push(el('div', 'rows-title full', 'Quick presets'))
+    for (const p of HITS_QUICK) {
+      const v = [0, 1].map(() => p.v.map((x, i) => Math.min(x, dev.hits.max[['act', 'rt', 'hap'][i]])))
+      const go = el('button', 'btn', 'Apply')
+      go.onclick = apply(v, p.name)
+      const wrap = el('div', 'hits-preset')
+      wrap.append(summary(v), go)
+      out.push(plainRow(p.name, wrap))
+    }
+
+    out.push(el('div', 'rows-title full gap', 'Your presets'))
+    const mine = store.get('hitspresets', [])
+    const keep = () => store.set('hitspresets', mine)
+    for (const p of mine) {
+      const name = el('input', 'field small')
+      name.value = p.name
+      name.onchange = () => { p.name = name.value.trim() || p.name; keep(); again() }
+      const go = el('button', 'btn', 'Apply')
+      go.onclick = apply(p.v, p.name)
+      const del = el('button', 'iconbtn')
+      del.title = 'Delete preset'
+      del.append(T.icon('close'))
+      del.onclick = () => { mine.splice(mine.indexOf(p), 1); keep(); again() }
+      const wrap = el('div', 'hits-preset')
+      wrap.append(summary(p.v), go, del)
+      const row = el('div', 'row')
+      const lbl = el('div', 'lbl')
+      lbl.append(name)
+      const ctl = el('div', 'ctl')
+      ctl.append(wrap)
+      row.append(lbl, ctl)
+      out.push(row)
+    }
+    const add = el('button', 'btn', 'Save current as preset')
+    add.onclick = () => {
+      const name = 'New Custom Preset ' + (mine.length + 1)
+      mine.push({ id: Date.now().toString(36), name, v: now })
+      keep()
+      hitsName(dev, name)
+      again()
+    }
+    out.push(plainRow('', add))
+
+    out.push(el('div', 'rows-title full gap', 'HITS code'))
+    const code = el('input', 'field code')
+    code.readOnly = true
+    code.value = hitsCode(now)
+    const copy = el('button', 'btn', 'Copy')
+    copy.onclick = async () => {
+      try { await navigator.clipboard.writeText(code.value); copy.textContent = 'Copied' } catch (e) { code.select() }
+      setTimeout(() => (copy.textContent = 'Copy'), 1400)
+    }
+    const mineBox = el('div', 'combo')
+    mineBox.append(code, copy)
+    out.push(plainRow('This setup', mineBox))
+
+    const paste = el('input', 'field code')
+    paste.placeholder = 'HITS-520-520'
+    const use = el('button', 'btn', 'Apply')
+    const theirs = el('div', 'combo')
+    theirs.append(paste, use)
+    const row = plainRow('Use a code', theirs)
+    use.onclick = async () => {
+      const v = hitsParse(paste.value)
+      const fits = v && [0, 1].every((b) => ['act', 'rt', 'hap'].every((f, i) => v[b][i] >= dev.hits.min[f] && v[b][i] <= dev.hits.max[f]))
+      if (!fits) { row.classList.add('err'); return }
+      await apply(v, paste.value.trim().toUpperCase())()
+    }
+    out.push(row)
+    return out
+  }
+
+  // press either button inside the pad: how often it clicks and how fast it can click again
+  function hitsTest() {
+    const box = el('div', 'hits-test')
+    const pad = el('div', 'pad')
+    pad.append(el('span', 'pad-hint', 'Click here with the left and right buttons'))
+    const sides = [0, 2].map((btn) => {
+      const col = el('div', 'side')
+      const name = el('div', 'side-name', btn ? 'Right' : 'Left')
+      const lamp = el('i', 'lamp')
+      const count = el('b', null, '0')
+      const cps = el('span', null, '0 per second')
+      const best = el('span', null, 'Fastest repeat –')
+      col.append(name, lamp, count, cps, best)
+      return { btn, col, lamp, count, cps, best, n: 0, times: [], last: 0, fastest: Infinity }
+    })
+    const view = el('div', 'sides')
+    view.append(...sides.map((s) => s.col))
+    pad.append(view)
+    const find = (e) => sides.find((s) => s.btn === e.button)
+    pad.oncontextmenu = (e) => e.preventDefault()
+    pad.onmousedown = (e) => {
+      const s = find(e)
+      if (!s) return
+      e.preventDefault()
+      const t = performance.now()
+      if (s.last) s.fastest = Math.min(s.fastest, t - s.last)
+      s.last = t
+      s.n++
+      s.times.push(t)
+      s.times = s.times.filter((x) => t - x < 1000)
+      s.lamp.classList.add('on')
+      s.count.textContent = s.n
+      s.cps.textContent = s.times.length + ' per second'
+      s.best.textContent = 'Fastest repeat ' + Math.round(s.fastest) + ' ms'
+    }
+    const up = (e) => { const s = find(e); if (s) s.lamp.classList.remove('on') }
+    pad.onmouseup = up
+    pad.onmouseleave = () => sides.forEach((s) => s.lamp.classList.remove('on'))
+    const clear = el('button', 'btn', 'Clear')
+    clear.onclick = () => sides.forEach((s) => {
+      Object.assign(s, { n: 0, times: [], last: 0, fastest: Infinity })
+      s.count.textContent = '0'
+      s.cps.textContent = '0 per second'
+      s.best.textContent = 'Fastest repeat –'
+    })
+    box.append(pad, clear)
+    return box
+  }
+
+  // the values beside each main button on the picture, while the HITS tab is open
+  function showHits(dev, on) {
+    const hero = document.querySelector('.prod .hero')
+    if (!hero) return
+    hero.querySelectorAll('.hits-call').forEach((n) => n.remove())
+    if (!on || !dev.hits) return
+    const layer = hero.querySelector('.layer') || hero
+    for (const [btn, side, x] of [[0, 'l', 0.3], [1, 'r', 0.7]]) {
+      const call = el('div', 'hits-call ' + side)
+      call.dataset.btn = btn
+      call.style.setProperty('--x', x * 100 + '%')
+      const vals = el('div', 'vals')
+      for (const f of ['act', 'rt', 'hap']) {
+        const line = el('div', 'v ' + f)
+        line.append(T.icon(f), el('span'))
+        vals.append(line)
+      }
+      call.append(vals, el('i', 'lead'), el('i', 'dot'))
+      layer.append(call)
+    }
+    paintHits(dev)
+  }
+  function paintHits(dev) {
+    for (const call of document.querySelectorAll('.hits-call')) {
+      const btn = +call.dataset.btn
+      for (const f of ['act', 'rt', 'hap']) {
+        const v = dev.hits.get(btn, f)
+        const line = call.querySelector('.v.' + f)
+        line.classList.toggle('off', !v && f !== 'act')
+        line.lastChild.textContent = !v && f !== 'act' ? 'Off' : v
+      }
+    }
+    const name = document.querySelector('.hits-name')
+    if (name) name.textContent = store.get('hitsname', {})[dev.key] || 'Custom'
   }
 
   let ringSlot = 0
@@ -894,8 +1257,9 @@
       body.append(el('div', 'rows-title', g))
       const extra = extras.find((x) => x.group === g)
       if (dev) showSpots(dev, !!extra && (g === 'Buttons' || g === 'Keys'))
+      if (dev) showHits(dev, g === 'HITS')
 
-      const mine = settings.filter((s) => s.group === g)
+      const mine = settings.filter((s) => s.group === g && !s.custom)
       mine.forEach((s, i) => {
         const row = (rowsById[s.id] = controlRow(s, scope, (x) => {
           if (after) after(x)
@@ -1093,6 +1457,7 @@
     }
     if (!dev.settings.length && !dev.keys.length) return split(r, message(dev.loading ? 'Reading its settings' : 'This device is connected, but it does not expose any settings this app can change.'))
     const extras = []
+    if (dev.hits) extras.push({ group: 'HITS', rows: (again) => hitsRows(dev, again) })
     if (dev.keys.length) extras.push({ group: dev.kind === 'keyboard' ? 'Keys' : 'Buttons', rows: (again) => keyRows(dev, again) })
     if (dev.keys.some((k) => k.divertable)) extras.push({ group: 'Actions Ring', rows: ringRows })
     const page = el('div', 'right')
@@ -1723,6 +2088,7 @@
   // the main process calls this with a click's worth of permission, so new devices
   // turn up on their own instead of waiting for "Scan for new devices"
   window.lookForNew = () => refresh(true, false)
+  if (T.onboard) T.onboard.listen() // spare keys from PRO mouse buttons with macros on them
   // a receiver says a device just linked up: scan right away instead of waiting
   let linkWait
   T.onLink = () => { clearTimeout(linkWait); linkWait = setTimeout(() => refresh(false), 300) }

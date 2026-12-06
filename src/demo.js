@@ -35,7 +35,28 @@
       return [st.rate]
     }],
     onboard: (st) => [F.ONBOARD, (fn, p) => {
+      // a profile memory like a PRO mouse: one profile in ROM, writable sectors 0-2
+      const SIZE = 256
+      if (!st.mem) {
+        const rom = new Uint8Array(SIZE).fill(0xff)
+        rom.set([1, 1, 2, 0x20, 0x03, 0x40, 0x06, 0x80, 0x0c, 0x00, 0x19, 0x00, 0x32])
+        const mouse = (m) => [0x80, 0x01, m >> 8, m & 0xff]
+        ;[1, 2, 4, 8, 0x10, 0x2000].forEach((m, i) => { rom.set(mouse(m), 32 + i * 4); rom.set(mouse(m), 96 + i * 4) })
+        st.mem = { 0x0101: rom }
+        st.active = 0
+      }
+      if (fn === 0) return [1, 4, 1, 1, 0, 6, 3, SIZE >> 8, SIZE & 0xff, 2]
       if (fn === 1) st.onboard = p[0]
+      if (fn === 3) st.active = (p[0] << 8) | p[1]
+      if (fn === 4) return [st.active >> 8, st.active & 0xff]
+      if (fn === 5) {
+        const sec = st.mem[(p[0] << 8) | p[1]] || new Uint8Array(SIZE).fill(0xff)
+        const at = (p[2] << 8) | p[3]
+        return Array.from(sec.slice(at, at + 16))
+      }
+      if (fn === 6) st.writing = { sector: (p[0] << 8) | p[1], data: [] }
+      if (fn === 7) st.writing.data.push(...p.slice(0, 16))
+      if (fn === 8) st.mem[st.writing.sector] = new Uint8Array(st.writing.data)
       return [st.onboard]
     }],
     smart: (st, feat) => [feat, (fn, p) => {

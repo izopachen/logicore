@@ -38,7 +38,7 @@
     const mode = (await dev.call(F.ONBOARD, 2))[0]
     return {
       id: 'onboard', group: 'Performance', label: 'Settings source', type: 'choice',
-      note: 'Software is needed for DPI and rate',
+      note: 'Onboard memory keeps button changes and DPI in the mouse itself',
       options: [{ v: 2, label: 'Software' }, { v: 1, label: 'Onboard memory' }],
       value: mode,
       write: (v) => dev.call(F.ONBOARD, 1, [v]),
@@ -69,7 +69,11 @@
       dev.call(F.DPI_EXT, 6, [0, dpi >> 8, dpi & 0xff, hasY ? dpi >> 8 : 0, hasY ? dpi & 0xff : 0, hasLod ? lod : 0])
     const out = [{
       id: 'dpi', group: 'Performance', label: 'DPI', type: 'steps', values, value: dpi,
-      write: (v) => { dpi = v; return push() },
+      write: async (v) => {
+        dpi = v
+        await push()
+        if (T.onboard) T.onboard.setDpi(dev, v).catch(() => {}) // onboard mode reads its DPI from the profile
+      },
     }]
     if (hasLod) out.push({
       id: 'lod', group: 'Performance', label: 'Lift-off distance', type: 'choice',
@@ -186,31 +190,40 @@
     }]
   })
 
-  // HITS analog clicks: where each main button actuates, how fast it resets,
-  // and the click it plays back. Values go over the wire shifted left by two.
+  // HITS analog clicks: where each main button actuates, how fast it resets
+  // (rapid trigger, 0 is off) and the click it plays back. On the wire each
+  // value sits two bits up; bit 0 of rapid trigger belongs to the firmware.
+  // The settings carry the values for restore; the HITS tab draws its own panel.
   add(F.HITS, async (dev) => {
     const caps = await dev.call(F.HITS, 0)
     const top = (b, d) => (b >> 2) || d
-    const maxAct = top(caps[2], 10), maxRt = top(caps[3], 5), maxHap = top(caps[4], 5)
-    const out = []
-    for (const [btn, side] of [[0, 'Left'], [1, 'Right']]) {
+    const max = { act: top(caps[2], 10), rt: top(caps[3], 5), hap: top(caps[4], 5) }
+    const min = { act: 1, rt: 0, hap: 0 }
+    const wire = []
+    for (const btn of [0, 1]) {
       const r = await dev.call(F.HITS, 2, [btn])
-      const st = { act: r[1], rt: r[2], hap: r[3] }
-      const push = () => dev.call(F.HITS, 1, [btn, st.act, st.rt, st.hap])
+      wire[btn] = [r[1], r[2], r[3]]
+    }
+    const FIELDS = ['act', 'rt', 'hap']
+    const hits = (dev.hits = {
+      max, min, buttons: 2,
+      get: (btn, f) => wire[btn][FIELDS.indexOf(f)] >> 2,
+      async set(btn, f, v) {
+        const i = FIELDS.indexOf(f)
+        const next = wire[btn].slice()
+        next[i] = (Math.max(min[f], Math.min(max[f], v)) << 2) | (f === 'rt' ? next[1] & 1 : 0)
+        await dev.call(F.HITS, 1, [btn].concat(next))
+        wire[btn] = next
+        const s = dev.settings && dev.settings.find((x) => x.id === 'hits' + f + btn)
+        if (s) s.value = hits.get(btn, f)
+      },
+    })
+    const out = []
+    for (const btn of [0, 1]) for (const f of FIELDS) {
       out.push({
-        id: 'hitsact' + btn, group: 'Triggers', label: side + ' click actuation', type: 'range', min: 1, max: maxAct, step: 1,
-        note: btn ? null : 'Lower is a lighter press',
-        value: Math.max(1, st.act >> 2), format: (v) => v + ' / ' + maxAct,
-        write: (v) => { st.act = v << 2; return push() },
-      }, {
-        id: 'hitsrt' + btn, group: 'Triggers', label: side + ' rapid trigger', type: 'range', min: 1, max: maxRt, step: 1,
-        note: btn ? null : 'How far the button rises before it clicks again',
-        value: Math.max(1, st.rt >> 2), format: (v) => v + ' / ' + maxRt,
-        write: (v) => { st.rt = (v << 2) | (st.rt & 1); return push() },
-      }, {
-        id: 'hitshap' + btn, group: 'Haptics', label: side + ' click feel', type: 'range', min: 0, max: maxHap, step: 1,
-        value: st.hap >> 2, format: (v) => (v ? v + ' / ' + maxHap : 'Off'),
-        write: (v) => { st.hap = v << 2; return push() },
+        id: 'hits' + f + btn, group: 'HITS', label: (btn ? 'Right ' : 'Left ') + f, type: 'range', custom: true,
+        min: min[f], max: max[f], step: 1, value: hits.get(btn, f),
+        write: (v) => hits.set(btn, f, v),
       })
     }
     return out
