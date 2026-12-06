@@ -45,6 +45,10 @@
     incoming(e) {
       if (e.reportId !== 0x10 && e.reportId !== LONG) return
       const d = new Uint8Array(e.data.buffer, e.data.byteOffset, e.data.byteLength)
+      // a receiver telling us a device linked up or dropped off (0x41), or
+      // answering one of our register writes: neither is a device event
+      if (d[1] === 0x41) return this.linked(d[0], !(d[3] & 0x40), d[5] << 8 | d[4])
+      if (d[0] === 0xff && (d[1] === 0x80 || d[1] === 0x81)) return
       const isErr = d[1] === 0xff || d[1] === 0x8f
       const key = isErr ? d[0] + ':' + d[2] + ':' + d[3] : d[0] + ':' + d[1] + ':' + d[2]
       const done = this.waiting.get(key)
@@ -55,6 +59,24 @@
       }
       if (isErr) done(new HidppError(d[4], d[1] === 0x8f))
       else done(null, d.slice(3))
+    }
+
+    linked(slot, up, wpid) {
+      this.links = this.links || {}
+      this.links[slot] = (up ? 'linked' : 'asleep') + ' ' + wpid.toString(16).padStart(4, '0')
+      // a mouse waking up, or switching to this receiver: look for it now
+      if (up && !(known.get(this) || new Map()).has(slot) && T.onLink) T.onLink()
+    }
+
+    // Receivers stay quiet about devices unless asked. Turn on their link
+    // notices, then ask once for a notice per paired device, so a mouse that
+    // is asleep during the scan still shows up the moment it moves.
+    async wakeNotices() {
+      if (this.noticed) return
+      this.noticed = true
+      const short = (b) => this.hid.sendReport(0x10, new Uint8Array(b)).catch(() => {})
+      await short([0xff, 0x80, 0x00, 0x00, 0x09, 0x00])
+      await short([0xff, 0x80, 0x02, 0x02, 0x00, 0x00])
     }
 
     // queued: one request at a time, the normal path
@@ -75,8 +97,11 @@
       body[1] = feat
       body[2] = fnsw
       body.set(params.slice(0, 16), 3)
+      // some receivers only take the short form for a device that is not linked yet
+      const id = opts.short ? 0x10 : LONG
+      const out = opts.short ? body.slice(0, 6) : body
 
-      if (opts.noReply) return this.hid.sendReport(LONG, body).then(() => null)
+      if (opts.noReply) return this.hid.sendReport(id, out).then(() => null)
 
       const key = dev + ':' + feat + ':' + fnsw
       return new Promise((resolve, reject) => {
@@ -87,7 +112,7 @@
         }
         const timer = setTimeout(() => finish(new Error('timeout')), opts.timeout || 1500)
         this.waiting.set(key, finish)
-        this.hid.sendReport(LONG, body).catch(finish)
+        this.hid.sendReport(id, out).catch(finish)
       })
     }
   }
@@ -103,6 +128,7 @@
     BACKLIGHT: 0x1982,
     BUTTONS: 0x1b04,
     HAPTIC: 0x19b0,
+    HITS: 0x1b0c, // analog buttons: actuation, rapid trigger, haptics (PRO X2 SUPERSTRIKE)
     ADC: 0x1f20,
     SMARTSHIFT: 0x2110,
     SMARTSHIFT2: 0x2111,
@@ -136,12 +162,17 @@
     }
 
     // 'up' when a HID++ 2.0 device answers, otherwise why not
-    async ping(timeout) {
+    async ping(timeout, short) {
       try {
-        const r = await this.ch.send(this.slot, 0x00, 1, [0, 0, 0x5a], { timeout })
+        const r = await this.ch.send(this.slot, 0x00, 1, [0, 0, 0x5a], { timeout, short })
         return r[0] >= 2 ? 'up' : 'old protocol'
       } catch (e) {
-        if (e instanceof HidppError) return e.old ? 'empty (0x' + e.code.toString(16) + ')' : 'up'
+        if (e instanceof HidppError) {
+          if (!e.old) return 'up'
+          // unknown device: try once more in the short form before calling the slot empty
+          if (e.code === 8 && !short && this.slot !== 0xff) return this.ping(timeout, true)
+          return 'empty (0x' + e.code.toString(16) + ')'
+        }
         return e.message
       }
     }
@@ -298,6 +329,8 @@
   }
 
   const known = new Map() // channel -> Map(slot -> Device)
+  // Unifying, Nano, LIGHTSPEED and Bolt receivers
+  const RECEIVERS = [0xc52b, 0xc52f, 0xc531, 0xc532, 0xc534, 0xc539, 0xc53a, 0xc53d, 0xc53f, 0xc541, 0xc545, 0xc547, 0xc548, 0xc54d]
   const SLOTS = [0xff, 1, 2, 3, 4, 5, 6]
   const MISSES = 3 // failed checks in a row before a device counts as asleep
 
@@ -339,6 +372,7 @@
 
         if (!known.has(ch)) known.set(ch, new Map())
         const slots = known.get(ch)
+        if (RECEIVERS.includes(hid.productId)) await ch.wakeNotices()
 
         const states = await Promise.all(SLOTS.map((slot) => (slots.get(slot) || new Device(ch, slot)).ping(1000)))
         // a device plugged in directly answers as itself; whatever it says for
@@ -374,6 +408,7 @@
           }
         }))
 
+        if (ch.links) line.links = Object.assign({}, ch.links)
         if (!slots.size && HEADSET_PIDS.includes(hid.productId)) {
           const dev = quirkHeadset(ch)
           dev.fixed = true

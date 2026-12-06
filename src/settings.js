@@ -186,6 +186,36 @@
     }]
   })
 
+  // HITS analog clicks: where each main button actuates, how fast it resets,
+  // and the click it plays back. Values go over the wire shifted left by two.
+  add(F.HITS, async (dev) => {
+    const caps = await dev.call(F.HITS, 0)
+    const top = (b, d) => (b >> 2) || d
+    const maxAct = top(caps[2], 10), maxRt = top(caps[3], 5), maxHap = top(caps[4], 5)
+    const out = []
+    for (const [btn, side] of [[0, 'Left'], [1, 'Right']]) {
+      const r = await dev.call(F.HITS, 2, [btn])
+      const st = { act: r[1], rt: r[2], hap: r[3] }
+      const push = () => dev.call(F.HITS, 1, [btn, st.act, st.rt, st.hap])
+      out.push({
+        id: 'hitsact' + btn, group: 'Triggers', label: side + ' click actuation', type: 'range', min: 1, max: maxAct, step: 1,
+        note: btn ? null : 'Lower is a lighter press',
+        value: Math.max(1, st.act >> 2), format: (v) => v + ' / ' + maxAct,
+        write: (v) => { st.act = v << 2; return push() },
+      }, {
+        id: 'hitsrt' + btn, group: 'Triggers', label: side + ' rapid trigger', type: 'range', min: 1, max: maxRt, step: 1,
+        note: btn ? null : 'How far the button rises before it clicks again',
+        value: Math.max(1, st.rt >> 2), format: (v) => v + ' / ' + maxRt,
+        write: (v) => { st.rt = (v << 2) | (st.rt & 1); return push() },
+      }, {
+        id: 'hitshap' + btn, group: 'Haptics', label: side + ' click feel', type: 'range', min: 0, max: maxHap, step: 1,
+        value: st.hap >> 2, format: (v) => (v ? v + ' / ' + maxHap : 'Off'),
+        write: (v) => { st.hap = v << 2; return push() },
+      })
+    }
+    return out
+  })
+
   add(F.BACKLIGHT, async (dev) => {
     const r = await dev.call(F.BACKLIGHT, 0)
     const st = { on: r[0], options: r[1], level: r[5], tail: Array.from(r.slice(6, 12)) }

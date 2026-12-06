@@ -133,13 +133,16 @@
     try { await d.ready } catch (e) {}
     await restore(d).catch(() => {})
     for (const k of d.keys) await T.readBind(d, k).catch(() => {})
-    if (live.includes(d)) { writeReport(); draw(true) }
+    if (live.includes(d)) { writeReport(); draw(!current.startsWith('cam:')) }
   }
 
   // redraw only when what is on screen has actually changed
   function draw(force) {
     const all = roster()
     if (current.includes(':') && !all.some((r) => r.id === current)) current = 'home'
+    // a live camera page is only rebuilt when its camera goes away: other
+    // devices loading or a scan finishing would restart the picture
+    if (current.startsWith('cam:') && !force && all.some((r) => r.id === current)) return updateStatus(all)
     const sig = current + '|' + all.map((r) => r.key + (r.awake ? 1 : 0) + (current.includes(':') ? '' : r.pct)).join(',')
     if (force || sig !== shown) {
       shown = sig
@@ -419,7 +422,7 @@
     draw(true)
   }, true)
   // the try button follows the macro while it runs
-  T.onMacro = () => draw(true)
+  T.onMacro = () => { if (!current.startsWith('cam:')) draw(true) }
 
   // the diagnostics file next to the app: devices, buttons as the device reports them, recent activity
   function writeReport() {
@@ -1720,6 +1723,9 @@
   // the main process calls this with a click's worth of permission, so new devices
   // turn up on their own instead of waiting for "Scan for new devices"
   window.lookForNew = () => refresh(true, false)
+  // a receiver says a device just linked up: scan right away instead of waiting
+  let linkWait
+  T.onLink = () => { clearTimeout(linkWait); linkWait = setTimeout(() => refresh(false), 300) }
   T.go = go // used by the screenshot helper
   T.all = roster
   draw(true)

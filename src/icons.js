@@ -52,6 +52,7 @@
     Lens: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/>',
     Stream: '<rect x="3" y="6" width="13" height="12" rx="2.500"/><path d="m16 10.500 5-3v9l-5-3"/>',
     Buttons: '<rect x="6" y="3" width="12" height="18" rx="6"/><path d="M6 10h12M12 3v7"/>',
+    Triggers: '<path d="M12 3.500a7 7 0 0 0-7 7V13h7V3.500Z"/><path d="M12 3.500a7 7 0 0 1 7 7V13h-7"/><path d="m8.500 17 3.500 3.500 3.500-3.500"/>',
     Haptics: '<rect x="9" y="5" width="6" height="14" rx="3"/><path d="M5.500 9v6M2.500 10.500v3M18.500 9v6M21.500 10.500v3"/>',
     Backlight: '<circle cx="12" cy="12" r="3.500"/><path d="M12 3v2.500M12 18.500V21M3 12h2.500M18.500 12H21M5.600 5.600l1.800 1.800M16.600 16.600l1.800 1.800M5.600 18.400l1.800-1.800M16.600 7.400l1.800-1.800"/>',
     Keys: '<rect x="3" y="6" width="18" height="12" rx="2.500"/><path d="M7 10h.010M10.500 10h.010M14 10h.010M17.500 10h.010M7.500 14h9"/>',

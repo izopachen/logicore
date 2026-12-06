@@ -56,6 +56,12 @@
       if (fn === 2) st.thumb = p[1]
       return [0, st.thumb]
     }],
+    hits: (st) => [F.HITS, (fn, p) => {
+      if (fn === 0) return [0, 3, 10 << 2, 5 << 2, 5 << 2]
+      const b = st.hits[p[0]] || (st.hits[p[0]] = [4 << 2, (2 << 2) | 1, 3 << 2])
+      if (fn === 1) b.splice(0, 3, p[1], p[2], p[3])
+      return [p[0]].concat(b)
+    }],
     haptic: (st) => [F.HAPTIC, (fn, p) => {
       if (fn === 2) { st.hOn = p[0]; st.hLevel = p[1] }
       return [st.hOn, st.hLevel, 0]
@@ -171,7 +177,7 @@
   }
 
   T.demoHids = function () {
-    const sl2 = { dpi: 1600, lod: 1, rate: 3, onboard: 2 }
+    const sl2 = { dpi: 1600, lod: 1, rate: 3, onboard: 2, hits: [] }
     const m3 = { dpi: 1000, mode: 2, thr: 20, wheel: 0x02, thumb: 0, host: 0 }
     const m3s = { dpi: 1250, mode: 2, thr: 14, torque: 60, wheel: 0x02, thumb: 0, host: 0 }
     const m4 = { dpi: 1400, mode: 2, thr: 18, torque: 45, wheel: 0x02, thumb: 0, hOn: 1, hLevel: 75, host: 0 }
@@ -199,7 +205,7 @@
 
     return [
       new FakeHid('USB Receiver', {
-        1: fakeDevice([feats.name('PRO X SUPERLIGHT 2', 3), feats.battery(82), feats.onboard(sl2), feats.dpiExt(sl2), feats.rateExt(sl2)]),
+        1: fakeDevice([feats.name('PRO X2 SUPERSTRIKE', 3), feats.battery(82), feats.onboard(sl2), feats.dpiExt(sl2), feats.rateExt(sl2), feats.hits(sl2)]),
       }, 0xc54d),
       new FakeHid('Logi Bolt Receiver', {
         1: fakeDevice([feats.name('MX Master 3S', 3), feats.battery(64), feats.dpi(m3s), feats.smart(m3s, F.SMARTSHIFT2), feats.wheel(m3s), feats.thumb(m3s), feats.buttons(m3s, MOUSE_KEYS.concat([[0xd7, 3, 0, 0x31, 1]])), feats.host(m3s)]),
